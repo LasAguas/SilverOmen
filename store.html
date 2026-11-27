@@ -191,6 +191,56 @@
       margin-bottom: 1.75rem;
     }
 
+    /* ===== Sale ===== */
+    .store-price--sale {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      column-gap: 0.75rem;
+      row-gap: 0.4rem;
+    }
+
+    .store-was { color: rgba(248, 248, 248, 0.5); }
+    .store-price .store-was { font-size: 0.72em; }
+
+    .store-badge {
+      font-family: 'Brans', sans-serif;
+      font-size: 0.68rem;
+      letter-spacing: 0.1em;
+      white-space: nowrap;
+      color: #0B1B28;
+      background: #E2A03F;
+      padding: 0.2rem 0.5rem;
+      border-radius: 2px;
+    }
+
+    .store-sale-ends {
+      flex-basis: 100%;
+      font-size: 0.72rem;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      color: #E2A03F;
+    }
+
+    .store-line-price { text-align: right; }
+    .store-line-price .store-was,
+    .store-line-price .store-badge { margin-left: 0.4rem; }
+
+    .store-totals.store-savings {
+      justify-content: flex-end;
+      color: #E2A03F;
+    }
+
+    .store-sr-only {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      margin: -1px;
+      overflow: hidden;
+      clip: rect(0, 0, 0, 0);
+      white-space: nowrap;
+    }
+
     /* Controls */
     .store-controls {
       display: flex;
@@ -201,6 +251,7 @@
 
     .store-select,
     .store-qty {
+      max-width: 100%;
       font-family: 'Brans', sans-serif;
       font-size: 0.78rem;
       letter-spacing: 0.1em;
@@ -618,6 +669,9 @@
     // ── State ─────────────────────────────────────────────────────────────
     var root     = document.getElementById('store-root');
     var CART_KEY = 'la_cart_' + SLUG;
+    // A sale can start or end while the page sits open, so store data older
+    // than this is fetched again before checkout.
+    var STALE_AFTER_MS = 2 * 60 * 60 * 1000;
 
     var state = {
       products: [],
@@ -630,6 +684,7 @@
       msg: '',
       optIn: false,
       busy: false,
+      loadedAt: 0,   // when the store data was last fetched
       cartOpen: false  // cart only shows totals/shipping/checkout once opened
     };
 
@@ -710,6 +765,39 @@
       return v ? v.price_cents : (p ? p.price_cents : 0);
     }
 
+    // Full price before any sale. Falls back to today's price if the field
+    // is missing.
+    function originalPriceFor(p, variant) {
+      var v = variantByName(p, variant) || p;
+      if (!v) return 0;
+      return v.original_price_cents != null ? v.original_price_cents : v.price_cents;
+    }
+
+    // Percent off while a sale is running, otherwise 0. The server only sends
+    // `discount` during a sale, and its prices are already reduced: never
+    // work a price out from the percentage.
+    function salePercent(p) {
+      return (p && p.discount && p.discount.percent) || 0;
+    }
+
+    // Price markup. With a percent off it adds the struck-through full price
+    // and a badge, otherwise it is just the price.
+    function priceHtml(now, was, percent) {
+      if (!percent || !(was > now)) return euro(now);
+      return '<span><span class="store-sr-only">Now </span>' + euro(now) + '</span> ' +
+        '<s class="store-was"><span class="store-sr-only">Was </span>' + euro(was) + '</s> ' +
+        '<span class="store-badge">-' + esc(percent) + '%</span>';
+    }
+
+    // "30 Nov" straight from the YYYY-MM-DD string, so no timezone can shift it.
+    function shortDate(ymd) {
+      var m = /^\d{4}-(\d{2})-(\d{2})/.exec(ymd || '');
+      if (!m) return '';
+      var months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+                    'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+      return +m[2] + ' ' + months[m[1] - 1];
+    }
+
     function typeFor(p, variant) {
       var v = variantByName(p, variant);
       return (v ? v.product_type : (p ? p.product_type : 'physical')) || 'physical';
@@ -774,6 +862,14 @@
       return validCart().reduce(function (sum, l) {
         var p = productById(l.productId);
         return p ? sum + priceFor(p, l.variant) * l.qty : sum;
+      }, 0);
+    }
+
+    function savingsCents() {
+      return validCart().reduce(function (sum, l) {
+        var p = productById(l.productId);
+        if (!salePercent(p)) return sum;
+        return sum + (originalPriceFor(p, l.variant) - priceFor(p, l.variant)) * l.qty;
       }, 0);
     }
 
@@ -850,6 +946,7 @@
           }).sort(function (a, b) {
             return (a.sort_order || 0) - (b.sort_order || 0);
           });
+          state.loadedAt = Date.now();
           state.availability = res.data.availability || {};
           state.shippingOptions = res.data.shippingOptions || [];
 
@@ -878,6 +975,35 @@
       state.busy = true;
       state.msg = '';
       render();
+
+      if (Date.now() - state.loadedAt > STALE_AFTER_MS) refreshThenCheckout();
+      else startCheckout();
+    }
+
+    // Reload the store first. If the total moved, stop so the buyer can see
+    // the new prices before going to Stripe.
+    function refreshThenCheckout() {
+      var before = subtotalCents() + shippingCents();
+      var loadedBefore = state.loadedAt;
+
+      load().then(function () {
+        state.busy = false;
+        if (state.loadedAt === loadedBefore) { // reload failed, keep the cart
+          state.msg = 'Checkout failed, please try again.';
+          render();
+          return;
+        }
+        if (subtotalCents() + shippingCents() !== before) {
+          state.msg = 'Prices have changed. Please check your cart before checking out.';
+          if (state.products.length) render();
+          return;
+        }
+        checkout();
+      });
+    }
+
+    function startCheckout() {
+      var cart = validCart();
 
       track('store_checkout_start', {
         items: cart.length,
@@ -1011,7 +1137,7 @@
             return '<option value="' + esc(v.name) + '"' +
               (vLeft === 0 ? ' disabled' : '') +
               (v.name === pick.variant ? ' selected' : '') + '>' +
-              esc(v.name) + (vLeft === 0 ? ' — sold out' : '') +
+              (vLeft === 0 ? esc(v.name) + ' — sold out' : esc(optionLabel(p, v.name))) +
             '</option>';
           }).join('') +
         '</select>';
@@ -1030,6 +1156,27 @@
       return html;
     }
 
+    function buildPrice(p, variant) {
+      var now = priceFor(p, variant);
+      var was = originalPriceFor(p, variant);
+      var percent = salePercent(p);
+      if (!percent || !(was > now)) return '<p class="store-price">' + euro(now) + '</p>';
+
+      var ends = shortDate(p.discount.ends_on);
+      return '<p class="store-price store-price--sale">' + priceHtml(now, was, percent) +
+        (ends ? '<span class="store-sale-ends">Sale ends ' + ends + '</span>' : '') +
+      '</p>';
+    }
+
+    // Option text in the picker. A native <option> can't hold markup, so the
+    // full price is spelled out instead of struck through.
+    function optionLabel(p, variant) {
+      if (!salePercent(p)) return variant;
+      var now = priceFor(p, variant);
+      var was = originalPriceFor(p, variant);
+      return was > now ? variant + ' · ' + euro(now) + ' (was ' + euro(was) + ')' : variant;
+    }
+
     function buildInfo(p) {
       var pick = pickFor(p);
       var preorder = preorderFor(p, pick.variant);
@@ -1040,7 +1187,7 @@
         '</div>' +
         '<h2 class="store-name">' + esc(p.name) + '</h2>' +
         (p.description ? '<p class="store-desc">' + esc(p.description) + '</p>' : '') +
-        '<p class="store-price">' + euro(priceFor(p, pick.variant)) + '</p>' +
+        buildPrice(p, pick.variant) +
         buildControls(p) +
       '</div>';
     }
@@ -1088,7 +1235,9 @@
           '<span>' + l.qty + '× ' + esc(p.name) +
             (l.variant ? ' (' + esc(l.variant) + ')' : '') +
             (po ? ' <em>— ' + esc(preorderLabel(po)) + '</em>' : '') + '</span>' +
-          '<span>' + euro(priceFor(p, l.variant) * l.qty) +
+          '<span class="store-line-price">' +
+            priceHtml(priceFor(p, l.variant) * l.qty,
+              originalPriceFor(p, l.variant) * l.qty, salePercent(p)) +
             '<button class="store-line-remove" data-index="' + i + '">Remove</button>' +
           '</span>' +
         '</div>';
@@ -1123,6 +1272,9 @@
         shipRow +
         '<div class="store-totals grand"><span>Total</span><span>' +
           euro(subtotalCents() + shippingCents()) + '</span></div>' +
+        (savingsCents() > 0
+          ? '<div class="store-totals store-savings">You save ' + euro(savingsCents()) + '</div>'
+          : '') +
         '<label class="store-optin">' +
           '<input type="checkbox" id="store-optin"' + (state.optIn ? ' checked' : '') + ' />' +
           '<span>Keep me posted on new releases, shows and merch from Silver Omen.</span>' +
@@ -1158,7 +1310,12 @@
 
     function renderReceipt(r) {
       var items = (r.items || []).map(function (it) {
-        return it.qty + '× ' + esc(it.name) + (it.variant ? ' (' + esc(it.variant) + ')' : '');
+        var line = it.qty + '× ' + esc(it.name) + (it.variant ? ' (' + esc(it.variant) + ')' : '');
+        if (it.discount_percent && it.original_unit_price_cents != null) {
+          line += ': ' + priceHtml(it.unit_price_cents, it.original_unit_price_cents,
+            it.discount_percent) + (it.qty > 1 ? ' each' : '');
+        }
+        return line;
       }).join('<br />');
 
       root.innerHTML =
