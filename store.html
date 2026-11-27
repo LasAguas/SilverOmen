@@ -502,6 +502,21 @@
       border-top: 1px solid rgba(248, 248, 248, 0.12);
     }
 
+    .store-ship-note {
+      font-family: 'DIN Condensed', Georgia, sans-serif;
+      font-size: 0.95rem;
+      line-height: 1.5;
+      color: #E2A03F;
+      padding: 0.2rem 0;
+    }
+
+    .store-ship-note .store-line-remove { color: #f8f8f8; text-decoration: underline; }
+
+    /* A shipping price arriving redraws the cart: don't replay the entrance. */
+    .store-quiet .store-cart,
+    .store-quiet .store-cart-backdrop,
+    .store-quiet .store-cart-toggle { animation: none; }
+
     .store-optin {
       display: flex;
       align-items: flex-start;
@@ -655,8 +670,9 @@
 
   <!-- ===== Las Aguas webstore ==========================================
        Products, prices, shipping and stock all come from the Las Aguas
-       dashboard (Admin > Webstore). Nothing is priced in this file — the
-       server re-prices every checkout. Stripe Checkout collects the card,
+       dashboard (Admin > Webstore). Nothing is priced in this file: shipping
+       is quoted by the server for the whole cart (/quote), and the server
+       re-prices every checkout. Stripe Checkout collects the card,
        email and shipping address, so there is deliberately no address form
        here.
        ================================================================== -->
@@ -672,12 +688,15 @@
     // A sale can start or end while the page sits open, so store data older
     // than this is fetched again before checkout.
     var STALE_AFTER_MS = 2 * 60 * 60 * 1000;
+    var QUOTE_DELAY_MS = 250;
 
     var state = {
       products: [],
       availability: {},
       shippingOptions: [],
       shippingOptionId: null,
+      quote: null,   // shipping quote for the current cart: { key, status, data, error, done, cancel }
+      resynced: false, // store reloaded once because a quote disagreed with it
       cart: loadCart(),
       picks: {},     // productId -> { variant, qty }
       gallery: {},   // productId -> active image index
@@ -823,11 +842,12 @@
     }
 
     // A dashboard edit (renamed/removed option, deleted product) can leave a
-    // stale localStorage line behind — never let it count toward anything.
+    // stale localStorage line behind. Never let it count toward anything: a
+    // product with options needs a current one, a product without takes none.
     function lineOk(l) {
       var p = productById(l.productId);
       if (!p) return false;
-      return l.variant ? !!variantByName(p, l.variant) : true;
+      return hasVariants(p) ? !!variantByName(p, l.variant) : !l.variant;
     }
 
     function validCart() {
@@ -848,15 +868,6 @@
       return state.shippingOptions.length > 0 && cartHasPhysical();
     }
 
-    function shippingOptionCost(optionId) {
-      if (!optionId) return 0;
-      return validCart().reduce(function (sum, l) {
-        var p = productById(l.productId);
-        if (typeFor(p, l.variant) === 'digital') return sum;
-        return sum + ((p.shipping_option_prices || {})[optionId] || 0) * l.qty;
-      }, 0);
-    }
-
     // ── Cart maths ────────────────────────────────────────────────────────
     function subtotalCents() {
       return validCart().reduce(function (sum, l) {
@@ -871,20 +882,6 @@
         if (!salePercent(p)) return sum;
         return sum + (originalPriceFor(p, l.variant) - priceFor(p, l.variant)) * l.qty;
       }, 0);
-    }
-
-    // Flat per-unit shipping (used when the store has no named shipping
-    // options). Digital lines never contribute.
-    function flatShippingCents() {
-      return validCart().reduce(function (sum, l) {
-        var p = productById(l.productId);
-        if (!p || typeFor(p, l.variant) === 'digital') return sum;
-        return sum + (p.shipping_cents || 0) * l.qty;
-      }, 0);
-    }
-
-    function shippingCents() {
-      return needsShippingPicker() ? shippingOptionCost(state.shippingOptionId) : flatShippingCents();
     }
 
     function addToCart(p) {
@@ -929,18 +926,128 @@
       render();
     }
 
+    // ── Shipping quote ────────────────────────────────────────────────────
+    // Shipping depends on the whole cart, so only the server can price it.
+
+    function cartItems() {
+      return validCart().map(function (l) {
+        var item = { productId: l.productId, qty: l.qty };
+        if (l.variant) item.variant = l.variant;
+        return item;
+      });
+    }
+
+    function dropQuote() {
+      if (state.quote) state.quote.cancel();
+      state.quote = null;
+    }
+
+    // Called on every render. Asks again only when the cart has changed (or
+    // the last quote was dropped).
+    function syncQuote() {
+      var items = cartItems();
+      if (!items.length) { dropQuote(); return; }
+      var key = JSON.stringify(items);
+      if (state.quote && state.quote.key === key) return;
+      dropQuote();
+      state.quote = askQuote(key, items);
+    }
+
+    // Debounced. q.done resolves once the quote is answered or replaced.
+    function askQuote(key, items) {
+      var q = { key: key, status: 'loading', data: null, error: '' };
+      q.done = new Promise(function (settle) {
+        var timer = setTimeout(function () {
+          fetch(API_BASE + '/api/store-public/quote', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ slug: SLUG, items: items })
+          })
+            .then(readJson)
+            .catch(function () { return { ok: false, data: {} }; })
+            .then(function (res) {
+              if (state.quote === q) applyQuote(q, res);
+              settle();
+            });
+        }, QUOTE_DELAY_MS);
+        q.cancel = function () { clearTimeout(timer); settle(); };
+      });
+      return q;
+    }
+
+    function applyQuote(q, res) {
+      var ok = res.ok && Array.isArray(res.data.options);
+
+      // A bad cart, or options that differ from the ones we loaded, means the
+      // store changed under this page. Reload it once, which quotes again.
+      var outdated = ok ? !matchesStore(res.data) : res.status === 400;
+      if (outdated && !state.resynced) {
+        state.resynced = true;
+        load();
+        return;
+      }
+      if (ok && !outdated) state.resynced = false;
+
+      q.status = ok ? 'ok' : 'error';
+      q.data = ok ? res.data : null;
+      q.error = ok ? '' : (res.data.error || '');
+
+      // A pick that's gone, or can't take this cart, is no longer a pick.
+      if (ok && state.shippingOptionId) {
+        var picked = quotedOption(state.shippingOptionId);
+        if (!picked || picked.price_cents == null) state.shippingOptionId = null;
+      }
+      render(true);
+    }
+
+    function matchesStore(data) {
+      if (data.needsShipping !== cartHasPhysical()) return false;
+      if (!data.needsShipping) return true;
+      var ids = function (list) {
+        return list.map(function (o) { return o.id; })
+          .filter(function (id) { return id != null; }).sort().join();
+      };
+      return ids(data.options) === ids(state.shippingOptions);
+    }
+
+    // The quote, only if it answers the cart as it is right now.
+    function freshQuote() {
+      var q = state.quote;
+      if (!q || q.status !== 'ok' || q.key !== JSON.stringify(cartItems())) return null;
+      return q.data;
+    }
+
+    function quotedOption(id) {
+      var options = (state.quote && state.quote.data && state.quote.data.options) || [];
+      for (var i = 0; i < options.length; i++) {
+        if (options[i].id === id) return options[i];
+      }
+      return null;
+    }
+
+    // Shipping for the current cart, or null while it isn't known (loading,
+    // failed, or no option picked). 0 is a real, free price.
+    function shippingCents() {
+      var data = freshQuote();
+      if (!data) return null;
+      if (!data.needsShipping) return 0;
+      // Without named options, the quote holds one flat price with a null id.
+      var opt = quotedOption(needsShippingPicker() ? state.shippingOptionId : null);
+      return opt && opt.price_cents != null ? opt.price_cents : null;
+    }
+
     // ── API ───────────────────────────────────────────────────────────────
     function readJson(r) {
       return r.json()
-        .then(function (d) { return { ok: r.ok, data: d }; })
-        .catch(function () { return { ok: false, data: {} }; });
+        .then(function (d) { return { ok: r.ok, status: r.status, data: d }; })
+        .catch(function () { return { ok: false, status: r.status, data: {} }; });
     }
 
     function load() {
       return fetch(API_BASE + '/api/store-public/resolve?slug=' + encodeURIComponent(SLUG))
         .then(readJson)
         .then(function (res) {
-          if (!res.ok) { renderUnavailable(); return; }
+          if (!res.ok) { dropQuote(); renderUnavailable(); return; }
           state.products = (res.data.products || []).filter(function (p) {
             return p.active !== false;
           }).sort(function (a, b) {
@@ -954,12 +1061,17 @@
           var before = state.cart.length;
           state.cart = state.cart.filter(lineOk);
           if (state.cart.length !== before) saveCart();
-          if (state.shippingOptionId && !needsShippingPicker()) state.shippingOptionId = null;
+          // Option ids can change: forget a pick that isn't on the current list.
+          var known = state.shippingOptions.some(function (o) {
+            return o.id === state.shippingOptionId;
+          });
+          if (!known || !needsShippingPicker()) state.shippingOptionId = null;
+          dropQuote(); // stock or shipping may have moved, so price it again
 
           if (!state.products.length) { renderEmpty(); return; }
           render();
         })
-        .catch(function () { renderUnavailable(); });
+        .catch(function () { dropQuote(); renderUnavailable(); });
     }
 
     function checkout() {
@@ -971,6 +1083,7 @@
         render();
         return;
       }
+      if (shippingCents() === null) return; // never check out on an unpriced cart
 
       state.busy = true;
       state.msg = '';
@@ -986,24 +1099,34 @@
       var before = subtotalCents() + shippingCents();
       var loadedBefore = state.loadedAt;
 
-      load().then(function () {
-        state.busy = false;
-        if (state.loadedAt === loadedBefore) { // reload failed, keep the cart
-          state.msg = 'Checkout failed, please try again.';
-          render();
-          return;
-        }
-        if (subtotalCents() + shippingCents() !== before) {
-          state.msg = 'Prices have changed. Please check your cart before checking out.';
-          if (state.products.length) render();
-          return;
-        }
-        checkout();
-      });
+      load()
+        .then(function () { return state.quote && state.quote.done; })
+        .then(function () {
+          state.busy = false;
+          if (state.loadedAt === loadedBefore) { // reload failed, keep the cart
+            state.msg = 'Checkout failed, please try again.';
+            render();
+            return;
+          }
+          var shipping = shippingCents();
+          if (shipping === null || subtotalCents() + shipping !== before) {
+            state.msg = 'Prices have changed. Please check your cart before checking out.';
+            if (state.products.length) render();
+            return;
+          }
+          checkout();
+        });
     }
 
     function startCheckout() {
       var cart = validCart();
+
+      // The cart may have changed while the store was reloading.
+      if (!cart.length || shippingCents() === null) {
+        state.busy = false;
+        render();
+        return;
+      }
 
       track('store_checkout_start', {
         items: cart.length,
@@ -1012,11 +1135,7 @@
 
       var body = {
         slug: SLUG,
-        items: cart.map(function (l) {
-          var item = { productId: l.productId, qty: l.qty };
-          if (l.variant) item.variant = l.variant;
-          return item;
-        }),
+        items: cartItems(),
         newsletterOptIn: state.optIn,
         returnUrl: returnUrl()
       };
@@ -1030,7 +1149,8 @@
         .then(readJson)
         .then(function (res) {
           if (!res.ok) {
-            // 409 = someone bought the last one first. Show it, refresh stock.
+            // 409 = stock or shipping changed. Show it, reload and quote
+            // again so the buyer sees the new price before retrying.
             state.msg = res.data.error || 'Checkout failed — please try again.';
             state.busy = false;
             return load();
@@ -1218,8 +1338,57 @@
       var count = cart.reduce(function (sum, l) { return sum + l.qty; }, 0);
       return '<button class="store-cart-toggle" aria-label="Open cart, ' + count + ' items">' +
         'Cart <span class="store-cart-toggle-count">' + count + '</span>' +
-        '<span>' + euro(subtotalCents() + shippingCents()) + '</span>' +
+        '<span>' + euro(subtotalCents() + (shippingCents() || 0)) + '</span>' +
       '</button>';
+    }
+
+    function shippingRowHtml(value) {
+      return '<div class="store-totals"><span>Shipping</span>' + value + '</div>';
+    }
+
+    function buildShipping() {
+      var data = freshQuote();
+      var failed = state.quote && state.quote.status === 'error';
+
+      if (!data && !failed) {
+        return shippingRowHtml('<span role="status">Calculating&hellip;</span>');
+      }
+
+      var unpriced = data && data.needsShipping && !needsShippingPicker() &&
+        shippingCents() === null;
+      if (failed || unpriced) {
+        return shippingRowHtml('<span>Unavailable</span>') +
+          '<p class="store-ship-note" role="alert">Shipping couldn’t be priced. ' +
+            (state.quote.error ? esc(state.quote.error) : '') +
+            '<button class="store-line-remove store-quote-retry">Try again</button>' +
+          '</p>';
+      }
+
+      if (!data.needsShipping || !needsShippingPicker()) {
+        return shippingRowHtml('<span>' + euro(shippingCents()) + '</span>');
+      }
+
+      var notes = '';
+      var options = data.options.map(function (opt) {
+        var unavailable = opt.price_cents == null;
+        if (unavailable) {
+          notes += '<p class="store-ship-note">' +
+            esc(opt.message || 'This cart can’t be shipped to ' + opt.label + ' right now.') +
+          '</p>';
+        }
+        return '<option value="' + esc(opt.id) + '"' +
+          (unavailable ? ' disabled' : '') +
+          (opt.id === state.shippingOptionId ? ' selected' : '') + '>' +
+          esc(opt.label) + ' · ' +
+          (unavailable ? 'Unavailable' : (opt.price_cents === 0 ? 'Free' : euro(opt.price_cents))) +
+        '</option>';
+      }).join('');
+
+      return shippingRowHtml(
+        '<select class="store-select store-shipping-select" aria-label="Shipping option">' +
+          '<option value=""' + (state.shippingOptionId ? '' : ' selected') + ' disabled>Select shipping</option>' +
+          options +
+        '</select>') + notes;
     }
 
     function buildCartPanel() {
@@ -1243,22 +1412,7 @@
         '</div>';
       }).join('');
 
-      var showPicker = needsShippingPicker();
-      var shipRow = showPicker
-        ? '<div class="store-totals">' +
-            '<span>Shipping</span>' +
-            '<select class="store-select store-shipping-select" aria-label="Shipping option">' +
-              '<option value=""' + (state.shippingOptionId ? '' : ' selected') + ' disabled>Select shipping</option>' +
-              state.shippingOptions.map(function (opt) {
-                var cost = shippingOptionCost(opt.id);
-                return '<option value="' + esc(opt.id) + '"' +
-                  (opt.id === state.shippingOptionId ? ' selected' : '') + '>' +
-                  esc(opt.label) + ' — ' + (cost > 0 ? euro(cost) : 'Free') +
-                '</option>';
-              }).join('') +
-            '</select>' +
-          '</div>'
-        : '<div class="store-totals"><span>Shipping</span><span>' + euro(shippingCents()) + '</span></div>';
+      var shipping = shippingCents();
 
       return '<div class="store-cart-backdrop"></div>' +
         '<div class="store-cart">' +
@@ -1269,9 +1423,9 @@
         (state.msg ? '<p class="store-msg">' + esc(state.msg) + '</p>' : '') +
         lines +
         '<div class="store-totals"><span>Subtotal</span><span>' + euro(subtotalCents()) + '</span></div>' +
-        shipRow +
+        buildShipping() +
         '<div class="store-totals grand"><span>Total</span><span>' +
-          euro(subtotalCents() + shippingCents()) + '</span></div>' +
+          (shipping === null ? '&ndash;' : euro(subtotalCents() + shipping)) + '</span></div>' +
         (savingsCents() > 0
           ? '<div class="store-totals store-savings">You save ' + euro(savingsCents()) + '</div>'
           : '') +
@@ -1281,7 +1435,7 @@
         '</label>' +
         '<div class="store-cart-actions">' +
           '<button class="store-btn store-btn--primary store-checkout"' +
-            (state.busy || (showPicker && !state.shippingOptionId) ? ' disabled' : '') + '>' +
+            (state.busy || shipping === null ? ' disabled' : '') + '>' +
             (state.busy ? 'Taking you to checkout…' : 'Checkout') +
           '</button>' +
           '<button class="store-btn store-clear"' + (state.busy ? ' disabled' : '') + '>Clear</button>' +
@@ -1294,8 +1448,14 @@
       '</div>';
     }
 
-    function render() {
+    // quiet = redraw in place (a quote arrived), keeping the cart's scroll.
+    function render(quiet) {
       if (!validCart().length) state.cartOpen = false; // nothing left to open
+      syncQuote();
+
+      var panel = root.querySelector('.store-cart');
+      var scrollTop = quiet && panel ? panel.scrollTop : 0;
+      root.classList.toggle('store-quiet', quiet === true);
 
       var html = '';
       // The panel shows its own copy of state.msg once open, so it isn't
@@ -1305,6 +1465,7 @@
       html += buildCartToggle();
       html += buildCartPanel();
       root.innerHTML = html;
+      if (scrollTop) root.querySelector('.store-cart').scrollTop = scrollTop;
       bind();
     }
 
@@ -1366,7 +1527,8 @@
         });
       });
 
-      root.querySelectorAll('.store-line-remove').forEach(function (btn) {
+      // [data-index] skips the quote's "Try again", which shares the style.
+      root.querySelectorAll('.store-line-remove[data-index]').forEach(function (btn) {
         btn.addEventListener('click', function () {
           removeLine(parseInt(btn.getAttribute('data-index'), 10));
         });
@@ -1395,6 +1557,14 @@
         shipSel.addEventListener('change', function () {
           state.shippingOptionId = shipSel.value;
           render();
+        });
+      }
+
+      var retry = root.querySelector('.store-quote-retry');
+      if (retry) {
+        retry.addEventListener('click', function () {
+          dropQuote();
+          render(true);
         });
       }
 
