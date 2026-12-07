@@ -64,7 +64,7 @@
         copyEl.textContent = 'We couldn’t complete the pre-save. Try again from the pre-save page.';
       }
 
-      // Fire conversion event (Tier 1, no consent required) — only on success.
+      // Fire conversion event, only on success (tracker.js drops it without consent).
       if (status === 'ok' && window.SilverOmenTrack) {
         window.SilverOmenTrack('conversion_presave', {
           platform: dsp || 'unknown',

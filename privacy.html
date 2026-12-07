@@ -99,23 +99,8 @@
       }
     }
   </style>
-  <!-- Meta Pixel Code -->
-  <script>
-  !function(f,b,e,v,n,t,s)
-  {if(f.fbq)return;n=f.fbq=function(){n.callMethod?
-  n.callMethod.apply(n,arguments):n.queue.push(arguments)};
-  if(!f._fbq)f._fbq=n;n.push=n;n.loaded=!0;n.version='2.0';
-  n.queue=[];t=b.createElement(e);t.async=!0;
-  t.src=v;s=b.getElementsByTagName(e)[0];
-  s.parentNode.insertBefore(t,s)}(window, document,'script',
-  'https://connect.facebook.net/en_US/fbevents.js');
-  fbq('init', '2133013080603789');
-  fbq('track', 'PageView');
-  </script>
-  <noscript><img height="1" width="1" style="display:none"
-  src="https://www.facebook.com/tr?id=2133013080603789&ev=PageView&noscript=1"
-  /></noscript>
-  <!-- End Meta Pixel Code -->
+  <!-- Meta Pixel: assets/js/tracker.js loads it only after cookie consent -->
+  <script>window.soPixelIds = ['2133013080603789'];</script>
 </head>
 <body>
   <div id="root"></div>
@@ -130,7 +115,7 @@
 
           '<div class="policy-page-header">' +
             '<h1 class="policy-page-title">Privacy Policy</h1>' +
-            '<span class="policy-page-updated">Last updated August 11, 2026</span>' +
+            '<span class="policy-page-updated">Last updated December 7, 2026</span>' +
           '</div>' +
 
           '<div class="policy-section">' +
@@ -140,29 +125,29 @@
           '<div class="policy-section">' +
             '<h2 class="policy-section-title">Information We Collect</h2>' +
 
-            '<div class="policy-subtitle">Automatically, as you browse</div>' +
-            '<p>We run a first-party analytics system to understand traffic and which links and releases resonate. As you use the site it can collect: the page you’re on, links and buttons you click, how long you stay and how far you scroll, the site that referred you, campaign tags (UTM parameters) in the URL, your browser language, your screen size, and your approximate location (country and city). Location is resolved server-side from your IP address at the moment of your first visit — the IP address itself is used only for that lookup and is never stored. Your full browsing history and precise location are never collected.</p>' +
+            '<div class="policy-subtitle">As you browse, only if you accept cookies</div>' +
+            '<p>If you accept cookies, we run a first-party analytics system to understand traffic and which links and releases resonate. As you use the site it can collect: the page you’re on, links and buttons you click, how long you stay and how far you scroll, the site that referred you, campaign tags (UTM parameters) in the URL, your browser language, your screen size, and your approximate location (country and city). Location is resolved server-side from your IP address at the moment of your first visit — the IP address itself is used only for that lookup and is never stored. Your full browsing history and precise location are never collected.</p>' +
 
             '<div class="policy-subtitle">If you pre-save a release</div>' +
             '<p>Pre-saving a release connects your Spotify, Apple Music, or YouTube Music account through that platform’s own sign-in screen. We never see or store your password. Depending on the platform, we receive and store your account email, a platform-issued token that lets us add the release to your library and follow the artist on your behalf on release day, and basic profile identifiers needed to avoid duplicate entries. We request only the permissions needed to save the release and follow the artist — nothing else.</p>' +
 
             '<div class="policy-subtitle">If you sign up to the mailing list</div>' +
-            '<p>If you join the newsletter, we store the email address (and any other field shown on the form) that you submit.</p>' +
+            '<p>If you join the newsletter, we store the email address (and any other field shown on the form) that you submit. Along with it we record your IP address as proof of your consent, and basic technical details (approximate location, device and browser type, language) to block spam sign-ups.</p>' +
           '</div>' +
 
           '<div class="policy-section">' +
             '<h2 class="policy-section-title">Cookies</h2>' +
-            '<p>The banner shown on your first visit lets you choose between two tiers:</p>' +
+            '<p>Nothing is stored or sent for analytics or advertising unless you click Accept in the banner shown on your first visit.</p>' +
             '<ul>' +
-              '<li><strong>Essential only</strong> — a temporary, session-only identifier (not a cookie) that lets us count a visit and its pageviews/clicks. It clears when you close the tab.</li>' +
-              '<li><strong>Accept</strong> — in addition to the above, sets two first-party cookies: <em>so_consent</em>, which remembers your choice for 90 days, and <em>so_ret</em>, which lets us recognize you as a returning visitor for 30 days and unlocks scroll-depth and time-on-page measurement.</li>' +
+              '<li><strong>Essential only</strong> — we remember your choice in a cookie (<em>so_consent_v2</em>) for 90 days. If you use the store, your cart is kept in your browser so it is still there when you come back.</li>' +
+              '<li><strong>Accept</strong> — in addition: <em>so_sess</em>, a visit identifier that clears when you close the tab; <em>so_ret</em>, a cookie that recognizes a returning visitor for 30 days; <em>laf_sid</em>, an identifier kept in your browser to measure mailing list sign-ups; and the Meta Pixel, which sets its own cookies (such as <em>_fbp</em>).</li>' +
             '</ul>' +
-            '<p>You can withdraw consent at any time by clearing cookies for this site in your browser, which restores the essential-only tier.</p>' +
+            '<p>You can change your choice at any time with the <strong>Cookie settings</strong> link on every page. Choosing Essential only there stops the tracking and removes the cookies and identifiers this site stored in your browser for it.</p>' +
           '</div>' +
 
           '<div class="policy-section">' +
             '<h2 class="policy-section-title">Advertising (Meta / Instagram / Facebook)</h2>' +
-            '<p>We run advertising campaigns through Meta (Facebook and Instagram), and this site loads the Meta Pixel to support them. The Pixel runs entirely in your browser — we do not use Meta’s server-side Conversions API, so no browsing data is relayed to Meta from our own servers. Instead, the Pixel sends page views and interactions directly from your browser to Meta, which means it is subject to your browser’s tracking protections, ad blockers, and Meta’s own consent tools. We use this data to measure ad performance and to build audiences (such as retargeting site visitors or lookalike audiences) for future campaigns. Meta acts as an independent controller of the data it receives this way; see <a href="https://www.facebook.com/privacy/policy/" target="_blank" rel="noopener noreferrer">Meta’s Privacy Policy</a> for how it handles that data and your controls, including <a href="https://www.facebook.com/login.php?next=https%3A%2F%2Faccountscenter.facebook.com%2Fad_preferences%2F" target="_blank" rel="noopener noreferrer">Ad Preferences</a>.</p>' +
+            '<p>We run advertising campaigns through Meta (Facebook and Instagram), and if you accept cookies this site loads the Meta Pixel to support them. The Pixel runs entirely in your browser — we do not use Meta’s server-side Conversions API, so no browsing data is relayed to Meta from our own servers. Instead, the Pixel sends page views and interactions directly from your browser to Meta, which means it is subject to your browser’s tracking protections, ad blockers, and Meta’s own consent tools. We use this data to measure ad performance and to build audiences (such as retargeting site visitors or lookalike audiences) for future campaigns. Meta acts as an independent controller of the data it receives this way; see <a href="https://www.facebook.com/privacy/policy/" target="_blank" rel="noopener noreferrer">Meta’s Privacy Policy</a> for how it handles that data and your controls, including <a href="https://www.facebook.com/login.php?next=https%3A%2F%2Faccountscenter.facebook.com%2Fad_preferences%2F" target="_blank" rel="noopener noreferrer">Ad Preferences</a>.</p>' +
           '</div>' +
 
           '<div class="policy-section">' +
@@ -182,6 +167,7 @@
             '<p>We share information with the service providers that run the site on our behalf, each acting under our instructions:</p>' +
             '<ul>' +
               '<li><strong>Supabase</strong> — hosts our database and the function that receives analytics events and pre-save data</li>' +
+              '<li><strong>ipwho.is</strong> — receives your IP address to work out your country and city, only if you accept cookies</li>' +
               '<li><strong>Vercel</strong> — hosts the website and the pre-save sign-in flow</li>' +
               '<li><strong>Spotify, Apple, and Google (YouTube)</strong> — receive only what’s required to complete a pre-save you initiated</li>' +
               '<li><strong>Meta</strong> — receives browser-side Pixel data as described above, for advertising</li>' +
@@ -190,13 +176,13 @@
 
           '<div class="policy-section">' +
             '<h2 class="policy-section-title">Data Retention</h2>' +
-            '<p>Analytics events and sessions are kept as long as needed for the purposes above. Pre-save records are kept so the fulfilment can run on release day and so we don’t create duplicate entries for the same fan; you can ask us to delete yours at any time. IP addresses are never stored.</p>' +
+            '<p>Analytics events and sessions are kept as long as needed for the purposes above. Pre-save records are kept so the fulfilment can run on release day and so we don’t create duplicate entries for the same fan; you can ask us to delete yours at any time. Our site analytics never stores IP addresses; the only one we keep is recorded with a mailing list sign-up.</p>' +
           '</div>' +
 
           '<div class="policy-section">' +
             '<h2 class="policy-section-title">Your Choices</h2>' +
             '<ul>' +
-              '<li>Set or change your cookie preference via the consent banner, or by clearing cookies for this site</li>' +
+              '<li>Set or change your cookie preference with the consent banner or the Cookie settings link on every page</li>' +
               '<li>Revoke this site’s access to your Spotify, Apple, or Google account at any time from that platform’s own connected-apps settings</li>' +
               '<li>Manage how Meta uses your activity for ads via <a href="https://www.facebook.com/login.php?next=https%3A%2F%2Faccountscenter.facebook.com%2Fad_preferences%2F" target="_blank" rel="noopener noreferrer">Ad Preferences</a></li>' +
               '<li>Unsubscribe from the mailing list using the link in any email we send</li>' +

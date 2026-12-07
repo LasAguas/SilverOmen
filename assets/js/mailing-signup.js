@@ -3,16 +3,20 @@
 (function () {
   var API_BASE = "https://lasaguasproductions.com";
 
-  function sessionToken() {
+  function randomToken() {
+    return (window.crypto && crypto.randomUUID && crypto.randomUUID())
+      || (Date.now() + "-" + Math.random().toString(36).slice(2));
+  }
+  // Kept across visits, so only call this with cookie consent.
+  function storedToken() {
     try {
       var t = localStorage.getItem("laf_sid");
       if (!t) {
-        t = (window.crypto && crypto.randomUUID && crypto.randomUUID())
-          || (Date.now() + "-" + Math.random().toString(36).slice(2));
+        t = randomToken();
         localStorage.setItem("laf_sid", t);
       }
       return t;
-    } catch (e) { return Date.now() + "-" + Math.random().toString(36).slice(2); }
+    } catch (e) { return randomToken(); }
   }
   function readUTM() {
     var p = new URLSearchParams(location.search);
@@ -22,8 +26,6 @@
       term: p.get("utm_term") || undefined,
     };
   }
-  var TOKEN = sessionToken();
-
   window.SilverOmenMailingSignup = function (opts) {
     var formEl = typeof opts.form === "string" ? document.getElementById(opts.form) : opts.form;
     if (!formEl) return;
@@ -33,15 +35,28 @@
     var btn = formEl.querySelector('button[type="submit"], input[type="submit"]');
     var el = formEl.elements;
 
-    if (opts.formId) {
-      fetch(API_BASE + "/api/forms-public/track", {
+    // The dashboard silently drops a signup unless it has seen a pageview with
+    // the same token. With cookie consent that is sent on page load, with
+    // attribution. Without it, nothing happens until the visitor presses sign
+    // up, and then only a one-off token that is never stored on their device.
+    var token = null;
+    var pageview = null;
+
+    function sendPageview(newToken, details) {
+      token = newToken;
+      pageview = fetch(API_BASE + "/api/forms-public/track", {
         method: "POST", headers: { "Content-Type": "application/json" }, keepalive: true,
-        body: JSON.stringify({
-          formId: opts.formId, sessionToken: TOKEN, referrer: document.referrer,
-          utm: readUTM(), language: navigator.language,
-        }),
-      }).catch(function () {});
+        body: JSON.stringify(Object.assign({ formId: opts.formId, sessionToken: token }, details)),
+      })
+        .then(function (res) { return res.json(); })
+        .then(function (data) { return !!data.ok; })
+        .catch(function () { return false; });
+      return pageview;
     }
+
+    (window.soOnConsent = window.soOnConsent || []).push(function () {
+      sendPageview(storedToken(), { referrer: document.referrer, utm: readUTM(), language: navigator.language });
+    });
 
     formEl.addEventListener("submit", async function (e) {
       e.preventDefault();
@@ -59,12 +74,18 @@
 
       if (btn) btn.disabled = true;
 
-      var payload = { slug: opts.slug, source_path: location.pathname, session_token: TOKEN };
+      var payload = { slug: opts.slug, source_path: location.pathname };
       fields.forEach(function (k) {
         if (el[k] && el[k].value && el[k].value.trim()) payload[k] = el[k].value.trim();
       });
 
       try {
+        // Retry if the on-load pageview failed, so the signup isn't dropped.
+        var seen = pageview && await pageview;
+        if (!seen) seen = await sendPageview(token || randomToken());
+        if (!seen) throw new Error("Something went wrong. Please try again.");
+        payload.session_token = token;
+
         var res = await fetch(API_BASE + "/api/forms-public/submit", {
           method: "POST",
           headers: { "Content-Type": "application/json" },

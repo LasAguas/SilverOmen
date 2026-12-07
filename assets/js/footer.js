@@ -52,7 +52,7 @@ var Footer = (function () {
             buildContacts() +
           '</div>' +
           '<div class="footer-bottom">' +
-            '<span class="footer-copy">&copy; ' + new Date().getFullYear() + ' Silver Omen. All rights reserved. &nbsp;&middot;&nbsp; <a href="' + base + 'privacy" style="text-decoration:underline">Privacy Policy</a></span>' +
+            '<span class="footer-copy">&copy; ' + new Date().getFullYear() + ' Silver Omen. All rights reserved. &nbsp;&middot;&nbsp; <a href="' + base + 'privacy" style="text-decoration:underline">Privacy Policy</a> &nbsp;&middot;&nbsp; <button type="button" data-cookie-settings style="background:none;border:0;padding:0;font:inherit;letter-spacing:inherit;color:inherit;text-decoration:underline;cursor:pointer">Cookie settings</button></span>' +
           '</div>' +
         '</div>' +
       '</footer>';
