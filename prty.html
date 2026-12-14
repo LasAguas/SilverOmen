@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <link rel="icon" type="image/jpeg" href="assets/images/Gallery/Silver Omen PFP Orange.jpeg" />
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <!-- QR-only page: keep it out of search engines -->
+  <meta name="robots" content="noindex" />
+  <title>Silver Omen</title>
+  <link rel="canonical" href="https://www.silveromen.com/prty" />
+  <link rel="preconnect" href="https://lasaguasproductions.com" crossorigin />
+  <link rel="stylesheet" href="assets/css/styles.css" />
+  <link rel="stylesheet" href="assets/css/theme-green.css" />
+  <link rel="stylesheet" href="assets/css/artist-page.css" />
+  <!-- Meta Pixel: assets/js/tracker.js loads it only after cookie consent -->
+  <script>window.soPixelIds = ['2133013080603789'];</script>
+</head>
+<body>
+  <div id="root">
+    <main class="artist-page" id="artist-page">
+      <noscript><p class="ap-message">Turn on JavaScript to see this page.</p></noscript>
+    </main>
+  </div>
+  <script src="assets/js/header.js"></script>
+  <script src="assets/js/footer.js"></script>
+  <script src="assets/js/artist-page.js"></script>
+  <script>
+    Header.render('#root', '');
+    Footer.render('#root', '');
+    Header.init();
+    // No intro loader here: visitors arrive by QR code and should see the page at once
+    document.getElementById('loader').remove();
+    ArtistPage.mount('#artist-page', 'prty');
+  </script>
+  <script src="assets/js/tracker.js"></script>
+</body>
+</html>
