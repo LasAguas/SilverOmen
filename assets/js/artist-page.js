@@ -27,6 +27,30 @@ var ArtistPage = (function () {
       .finally(function () { if (timer) clearTimeout(timer); });
   }
 
+  // POSTs JSON to the dashboard. Resolves to { ok, status, error } for any answer
+  // the server gives; rejects only when the request itself fails or times out.
+  function postJson(path, body) {
+    var controller = window.AbortController ? new AbortController() : null;
+    var timer = controller && setTimeout(function () { controller.abort(); }, TIMEOUT_MS);
+
+    return fetch(API_BASE + path, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+      signal: controller ? controller.signal : undefined
+    })
+      .then(function (res) {
+        return res.json().catch(function () { return {}; }).then(function (data) {
+          return {
+            ok: res.ok && !!data && data.ok === true,
+            status: res.status,
+            error: data && typeof data.error === 'string' ? data.error : ''
+          };
+        });
+      })
+      .finally(function () { if (timer) clearTimeout(timer); });
+  }
+
   function el(tag, className, text) {
     var node = document.createElement(tag);
     if (className) node.className = className;
@@ -99,9 +123,119 @@ var ArtistPage = (function () {
       audio.controls = true;
       audio.preload = 'none';
       audio.src = block.url;
-      audio.setAttribute('aria-label', block.title || context.title);
+      var label = block.title || context.title;
+      if (label) audio.setAttribute('aria-label', label);
       wrap.appendChild(audio);
       return wrap;
+    },
+
+    // A text box visitors can send a message through. Only ever posts to the
+    // Las Aguas submit endpoint; the message is emailed to the artist.
+    form: function (block, context) {
+      var id = 'ap-form-' + block.id;
+      var form = el('form', 'ap-form');
+
+      if (block.prompt) {
+        var label = el('label', 'ap-form-label', block.prompt);
+        label.htmlFor = id;
+        form.appendChild(label);
+      }
+
+      var textarea = el('textarea', 'ap-form-input');
+      textarea.id = id;
+      textarea.name = 'message';
+      textarea.rows = 5;
+      textarea.maxLength = 3000;
+      textarea.required = true;
+      if (!block.prompt) {
+        textarea.setAttribute('aria-label', 'Your message');
+        textarea.placeholder = 'Write your message';
+      }
+      form.appendChild(textarea);
+
+      var email = null;
+      if (block.ask_email === true) {
+        email = el('input', 'ap-form-input');
+        email.type = 'email';
+        email.name = 'email';
+        email.maxLength = 254;
+        email.autocomplete = 'email';
+        email.placeholder = 'Your email, if you want a reply';
+        email.setAttribute('aria-label', 'Your email (optional)');
+        form.appendChild(email);
+      }
+
+      // Honeypot: hidden from people, bots tend to fill it in
+      var trap = el('div', 'ap-form-hp');
+      trap.setAttribute('aria-hidden', 'true');
+      var hp = el('input');
+      hp.type = 'text';
+      hp.name = 'hp';
+      hp.tabIndex = -1;
+      hp.autocomplete = 'off';
+      trap.appendChild(hp);
+      form.appendChild(trap);
+
+      var buttonText = block.button || 'Send';
+      var button = el('button', 'ap-form-button', buttonText);
+      button.type = 'submit';
+      button.disabled = true; // until something is typed
+      form.appendChild(button);
+
+      var status = el('p', 'ap-form-status');
+      status.setAttribute('role', 'status');
+      form.appendChild(status);
+
+      var sending = false;
+      function refresh() {
+        button.disabled = sending || !textarea.value.trim();
+      }
+      textarea.addEventListener('input', refresh);
+
+      function showError(text) {
+        status.textContent = text;
+      }
+
+      function showThanks() {
+        var thanks = el('p', 'ap-message ap-form-thanks', 'Thanks, sent!');
+        thanks.setAttribute('role', 'status');
+        thanks.tabIndex = -1;
+        form.replaceWith(thanks);
+        thanks.focus();
+      }
+
+      form.addEventListener('submit', function (e) {
+        e.preventDefault();
+        var message = textarea.value.trim();
+        if (sending || !message) return;
+
+        sending = true;
+        button.textContent = 'Sending…';
+        form.setAttribute('aria-busy', 'true');
+        status.textContent = '';
+        refresh();
+
+        var payload = { slug: context.slug, blockId: block.id, message: message, hp: hp.value };
+        if (email && email.value.trim()) payload.email = email.value.trim();
+
+        postJson('/api/pages-public/submit', payload)
+          .then(function (result) {
+            if (result.ok) return showThanks();
+            if (result.status === 404) showError('This form isn’t available anymore.');
+            else showError(result.error || 'Couldn’t send, please try again.');
+          })
+          .catch(function () { showError('Couldn’t send, please try again.'); })
+          .then(function () {
+            // On failure the form is still on the page: let them retry, keep what they typed
+            if (!form.isConnected) return;
+            sending = false;
+            button.textContent = buttonText;
+            form.removeAttribute('aria-busy');
+            refresh();
+          });
+      });
+
+      return form;
     }
   };
 
@@ -109,9 +243,10 @@ var ArtistPage = (function () {
     return el('p', 'ap-message', text);
   }
 
-  function render(container, data) {
-    var title = data.page.title || data.artistName || SITE_NAME;
-    var context = { title: title, images: 0 };
+  function render(container, data, slug) {
+    // The title is optional: empty means no heading at all (not the artist name)
+    var heading = data.page.title || '';
+    var context = { title: heading, images: 0, slug: slug };
     var blocks = el('div', 'ap-blocks');
 
     data.blocks.forEach(function (block) {
@@ -123,9 +258,12 @@ var ArtistPage = (function () {
     });
 
     container.textContent = '';
-    container.appendChild(el('h1', 'ap-title', title));
+    if (heading) container.appendChild(el('h1', 'ap-title', heading));
     container.appendChild(blocks.children.length ? blocks : message('Nothing here yet, check back soon.'));
-    document.title = title === SITE_NAME ? title : title + ' | ' + SITE_NAME;
+
+    // The artist's name is only used for the browser tab when there is no title
+    var tabTitle = heading || data.artistName || SITE_NAME;
+    document.title = tabTitle === SITE_NAME ? tabTitle : tabTitle + ' | ' + SITE_NAME;
   }
 
   function renderSkeleton(container) {
@@ -170,7 +308,7 @@ var ArtistPage = (function () {
       renderSkeleton(container);
       getArtistPage(slug)
         .then(function (data) {
-          if (data) render(container, data);
+          if (data) render(container, data, slug);
           else renderEmpty(container);
         })
         .catch(function () { renderError(container, load); });

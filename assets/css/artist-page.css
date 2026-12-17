@@ -84,6 +84,105 @@
   color-scheme: dark;
 }
 
+/* Text box visitors can send a message through (same look as the newsletter form) */
+.ap-form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.ap-form-label {
+  margin-bottom: 0.25rem;
+  font-size: 1.25rem;
+  line-height: 1.4;
+  letter-spacing: 0.02em;
+  overflow-wrap: anywhere;
+}
+
+.ap-form-input {
+  width: 100%;
+  padding: 1rem 1.15rem;
+  background: #1c2a38;
+  border: 1px solid rgba(248, 248, 248, 0.2);
+  border-radius: 4px;
+  color: #f8f8f8;
+  font-family: 'Brans', sans-serif;
+  font-size: 1.05rem; /* 16px or more, so iOS does not zoom in on focus */
+  line-height: 1.5;
+  letter-spacing: 0.04em;
+  outline: none;
+  transition: border-color 0.3s ease, background 0.3s ease;
+}
+
+textarea.ap-form-input {
+  min-height: 9rem;
+  resize: vertical;
+}
+
+.ap-form-input::placeholder {
+  color: rgba(248, 248, 248, 0.6);
+}
+
+.ap-form-input:focus {
+  border-color: #2C89D3;
+  background: #243546;
+}
+
+.ap-form-button {
+  width: 100%;
+  padding: 1.05rem;
+  margin-top: 0.25rem;
+  background: #2C89D3;
+  border: none;
+  border-radius: 4px;
+  color: #f8f8f8;
+  font-family: 'Brans', sans-serif;
+  font-size: 1.05rem;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition: background 0.3s ease, opacity 0.3s ease;
+}
+
+.ap-form-button:hover:not(:disabled) {
+  background: #1F69A2;
+}
+
+.ap-form-button:focus-visible {
+  outline: 2px solid #D7E7F4;
+  outline-offset: 2px;
+}
+
+.ap-form-button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.ap-form-status {
+  min-height: 1.4em;
+  font-family: 'Brans', sans-serif;
+  font-size: 1rem;
+  line-height: 1.4;
+  text-align: center;
+  color: #ff6b6b;
+  overflow-wrap: anywhere;
+}
+
+/* Honeypot field: off-screen for people, still in the page for bots */
+.ap-form-hp {
+  position: absolute;
+  left: -9999px;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+}
+
+.ap-message.ap-form-thanks {
+  padding: 2rem 0;
+  color: #6fcf97;
+  outline: none;
+}
+
 .ap-message {
   padding: 3rem 0;
   font-family: 'Brans', sans-serif;
